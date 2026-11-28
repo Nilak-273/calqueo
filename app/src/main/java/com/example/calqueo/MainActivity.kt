@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -146,8 +148,20 @@ fun PantallaCalqueo(
     onVolver: () -> Unit
 ) {
     var permisoCamaraConcedido by remember { mutableStateOf(false) }
+    var camara by remember { mutableStateOf<Camera?>(null) }
+    var proveedor by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var flashEncendido by remember { mutableStateOf(false) }
+
     val contexto = LocalContext.current
     val dueñoDelCicloDeVida = LocalLifecycleOwner.current
+
+    // Solo mostramos el botón de flash si el teléfono tiene flash
+    val tieneFlash = camara?.cameraInfo?.hasFlashUnit() == true
+
+    // Al salir de esta pantalla se libera la cámara (esto apaga el flash)
+    DisposableEffect(Unit) {
+        onDispose { proveedor?.unbindAll() }
+    }
 
     LaunchedEffect(Unit) {
         permisoCamaraConcedido = ContextCompat.checkSelfPermission(
@@ -194,19 +208,19 @@ fun PantallaCalqueo(
                             it.setSurfaceProvider(vistaPrevia.surfaceProvider)
                         }
                         proveedorCamara.unbindAll()
-                        proveedorCamara.bindToLifecycle(
+                        camara = proveedorCamara.bindToLifecycle(
                             dueñoDelCicloDeVida,
                             CameraSelector.DEFAULT_BACK_CAMERA,
                             preview
                         )
+                        proveedor = proveedorCamara
                     }, ContextCompat.getMainExecutor(ctx))
                     vistaPrevia
                 }
             )
         }
 
-        // Capa de gestos: ocupa toda la pantalla, así el zoom y el giro
-        // funcionan con los dedos en cualquier lugar
+        // Capa de gestos: ocupa toda la pantalla
         bitmap?.let {
             var modificadorGestos = Modifier.fillMaxSize()
             if (!bloqueada) {
@@ -263,13 +277,26 @@ fun PantallaCalqueo(
                 )
             }
 
-            IconButton(
-                onClick = { /* Flash: lo agregamos luego */ },
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.4f))
-            ) {
-                Icon(Icons.Filled.FlashOn, contentDescription = "Flash", tint = Color.White)
+            // Flash real: solo si el teléfono tiene flash
+            if (tieneFlash) {
+                IconButton(
+                    onClick = {
+                        flashEncendido = !flashEncendido
+                        camara?.cameraControl?.enableTorch(flashEncendido)
+                    },
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (flashEncendido) Color.White.copy(alpha = 0.4f)
+                            else Color.Black.copy(alpha = 0.4f)
+                        )
+                ) {
+                    Icon(
+                        if (flashEncendido) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                        contentDescription = "Flash",
+                        tint = if (flashEncendido) Color.Black else Color.White
+                    )
+                }
             }
         }
 
