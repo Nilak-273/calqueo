@@ -14,10 +14,19 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -26,6 +35,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -34,13 +46,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 
+// Zoom con el que aparece la imagen al cargarla (0.8 = 80%)
+private const val ESCALA_INICIAL = 0.8f
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    PantallaGaleria()
+                    PantallaPrincipal()
                 }
             }
         }
@@ -48,15 +63,89 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun PantallaGaleria() {
+fun PantallaPrincipal() {
+    var pantalla by remember { mutableStateOf("inicio") }
     var imagenUri by remember { mutableStateOf<Uri?>(null) }
     var transparencia by remember { mutableStateOf(1f) }
-    var escala by remember { mutableStateOf(1f) }
+    var escala by remember { mutableStateOf(ESCALA_INICIAL) }
+    var rotacion by remember { mutableStateOf(0f) }
     var desplazamientoX by remember { mutableStateOf(0f) }
     var desplazamientoY by remember { mutableStateOf(0f) }
     var bloqueada by remember { mutableStateOf(false) }
-    var permisoCamaraConcedido by remember { mutableStateOf(false) }
 
+    val selectorGaleria = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            imagenUri = uri
+            transparencia = 1f
+            escala = ESCALA_INICIAL
+            rotacion = 0f
+            desplazamientoX = 0f
+            desplazamientoY = 0f
+            bloqueada = false
+            pantalla = "calqueo"
+        }
+    }
+
+    fun volverAlInicio() {
+        imagenUri = null
+        transparencia = 1f
+        escala = ESCALA_INICIAL
+        rotacion = 0f
+        desplazamientoX = 0f
+        desplazamientoY = 0f
+        bloqueada = false
+        pantalla = "inicio"
+    }
+
+    if (pantalla == "inicio") {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Button(onClick = { selectorGaleria.launch("image/*") }) {
+                Text("Elegir imagen de la galería")
+            }
+        }
+    } else {
+        PantallaCalqueo(
+            uri = imagenUri,
+            transparencia = transparencia,
+            onTransparenciaChange = { transparencia = it },
+            escala = escala,
+            rotacion = rotacion,
+            desplazamientoX = desplazamientoX,
+            desplazamientoY = desplazamientoY,
+            onTransformar = { cambioEscala, cambioDesplazamiento, cambioRotacion ->
+                escala = (escala * cambioEscala).coerceIn(0.2f, 10f)
+                rotacion += cambioRotacion
+                desplazamientoX += cambioDesplazamiento.x
+                desplazamientoY += cambioDesplazamiento.y
+            },
+            bloqueada = bloqueada,
+            onToggleBloqueo = { bloqueada = !bloqueada },
+            onVolver = { volverAlInicio() }
+        )
+    }
+}
+
+@Composable
+fun PantallaCalqueo(
+    uri: Uri?,
+    transparencia: Float,
+    onTransparenciaChange: (Float) -> Unit,
+    escala: Float,
+    rotacion: Float,
+    desplazamientoX: Float,
+    desplazamientoY: Float,
+    onTransformar: (Float, Offset, Float) -> Unit,
+    bloqueada: Boolean,
+    onToggleBloqueo: () -> Unit,
+    onVolver: () -> Unit
+) {
+    var permisoCamaraConcedido by remember { mutableStateOf(false) }
     val contexto = LocalContext.current
     val dueñoDelCicloDeVida = LocalLifecycleOwner.current
 
@@ -78,33 +167,21 @@ fun PantallaGaleria() {
         }
     }
 
-    val selectorGaleria = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        imagenUri = uri
-        transparencia = 1f
-        escala = 1f
-        desplazamientoX = 0f
-        desplazamientoY = 0f
-        bloqueada = false
-    }
-
-    val bitmap = imagenUri?.let { uri ->
-        remember(uri) {
-            contexto.contentResolver.openInputStream(uri)?.use {
+    val bitmap = uri?.let { u ->
+        remember(u) {
+            contexto.contentResolver.openInputStream(u)?.use {
                 BitmapFactory.decodeStream(it)?.asImageBitmap()
             }
         }
     }
 
-    val estadoTransformable = rememberTransformableState { cambioEscala, cambioDesplazamiento, _ ->
-        escala *= cambioEscala
-        desplazamientoX += cambioDesplazamiento.x
-        desplazamientoY += cambioDesplazamiento.y
+    val estadoTransformable = rememberTransformableState { cambioEscala, cambioDesplazamiento, cambioRotacion ->
+        onTransformar(cambioEscala, cambioDesplazamiento, cambioRotacion)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
 
+        // Capa de fondo: la cámara a pantalla completa
         if (permisoCamaraConcedido) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -128,52 +205,82 @@ fun PantallaGaleria() {
             )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Top
-        ) {
-            Button(onClick = { selectorGaleria.launch("image/*") }) {
-                Text("Elegir imagen de la galería")
+        // Capa de gestos: ocupa toda la pantalla, así el zoom y el giro
+        // funcionan con los dedos en cualquier lugar
+        bitmap?.let {
+            var modificadorGestos = Modifier.fillMaxSize()
+            if (!bloqueada) {
+                modificadorGestos = modificadorGestos.transformable(estadoTransformable)
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            bitmap?.let {
-                Slider(
-                    value = transparencia,
-                    onValueChange = { transparencia = it }
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Button(onClick = { bloqueada = !bloqueada }) {
-                    Text(if (bloqueada) "Desbloquear" else "Bloquear")
-                }
-
-                var modificadorImagen = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .alpha(transparencia)
-                    .graphicsLayer(
-                        scaleX = escala,
-                        scaleY = escala,
-                        translationX = desplazamientoX,
-                        translationY = desplazamientoY
-                    )
-
-                if (!bloqueada) {
-                    modificadorImagen = modificadorImagen.transformable(estadoTransformable)
-                }
-
+            Box(modifier = modificadorGestos) {
                 Image(
                     bitmap = it,
                     contentDescription = "Imagen seleccionada",
-                    modifier = modificadorImagen
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(transparencia)
+                        .graphicsLayer(
+                            scaleX = escala,
+                            scaleY = escala,
+                            rotationZ = rotacion,
+                            translationX = desplazamientoX,
+                            translationY = desplazamientoY
+                        )
                 )
             }
         }
+
+        // Botón atrás
+        IconButton(
+            onClick = onVolver,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 32.dp, start = 16.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.4f))
+        ) {
+            Icon(Icons.Filled.ArrowBack, contentDescription = "Volver al inicio", tint = Color.White)
+        }
+
+        // Botones de herramienta (derecha, en columna)
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            IconButton(
+                onClick = onToggleBloqueo,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.4f))
+            ) {
+                Icon(
+                    if (bloqueada) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                    contentDescription = "Bloquear",
+                    tint = Color.White
+                )
+            }
+
+            IconButton(
+                onClick = { /* Flash: lo agregamos luego */ },
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.4f))
+            ) {
+                Icon(Icons.Filled.FlashOn, contentDescription = "Flash", tint = Color.White)
+            }
+        }
+
+        // Slider de transparencia (abajo)
+        Slider(
+            value = transparencia,
+            onValueChange = onTransparenciaChange,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(24.dp)
+        )
     }
 }
