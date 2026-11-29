@@ -24,10 +24,12 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
@@ -50,12 +52,14 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +99,7 @@ import kotlin.math.roundToInt
 private const val ESCALA_INICIAL = 0.8f
 
 // Carpeta de la galería donde se guardan los dibujos
-private const val CARPETA_COLECCION = "Pictures/Colección_Calqueo"
+private const val CARPETA_COLECCION = "Pictures/Ghostpaper"
 
 // Colores del diseño (se cambian aquí y se actualizan en toda la app)
 private val ColorFondo = Color(0xFFFAF8EF)
@@ -284,7 +288,7 @@ fun PantallaInicio(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "Calqueo",
+                text = "Ghostpaper",
                 fontSize = 42.sp,
                 fontWeight = FontWeight.Bold,
                 color = ColorTexto
@@ -481,7 +485,7 @@ fun TarjetaOpcion(
     }
 }
 
-// Mi colección: lee las fotos guardadas en la carpeta Colección_Calqueo
+// Mi colección: lee las fotos guardadas en la carpeta Ghostpaper
 @Composable
 fun PantallaColeccion(onVolver: () -> Unit) {
     val contexto = LocalContext.current
@@ -579,8 +583,10 @@ fun PantallaColeccion(onVolver: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        items(lista) { foto ->
-                            TarjetaFoto(foto)
+                        items(lista, key = { it.uri.toString() }) { foto ->
+                            TarjetaFoto(foto, onEliminada = {
+                                fotos = fotos?.filter { it.uri != foto.uri }
+                            })
                         }
                     }
                 }
@@ -589,9 +595,12 @@ fun PantallaColeccion(onVolver: () -> Unit) {
     }
 }
 
+// Mantén presionada una foto para eliminarla (pide confirmación)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TarjetaFoto(foto: FotoColeccion) {
+fun TarjetaFoto(foto: FotoColeccion, onEliminada: () -> Unit) {
     val contexto = LocalContext.current
+    var pedirConfirmacion by remember { mutableStateOf(false) }
 
     // La miniatura se carga fuera del hilo principal
     val miniatura by produceState<ImageBitmap?>(null, foto.uri) {
@@ -618,6 +627,10 @@ fun TarjetaFoto(foto: FotoColeccion) {
             .clip(forma)
             .background(Color.White)
             .border(1.5.dp, ColorNotaBorde, forma)
+            .combinedClickable(
+                onClick = {},
+                onLongClick = { pedirConfirmacion = true }
+            )
     ) {
         Box(
             modifier = Modifier
@@ -640,6 +653,31 @@ fun TarjetaFoto(foto: FotoColeccion) {
             fontSize = 13.sp,
             color = ColorTextoSuave,
             modifier = Modifier.padding(12.dp)
+        )
+    }
+
+    if (pedirConfirmacion) {
+        AlertDialog(
+            onDismissRequest = { pedirConfirmacion = false },
+            title = { Text("¿Eliminar dibujo?") },
+            text = { Text("Se borrará también de la galería. No se puede deshacer.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pedirConfirmacion = false
+                    if (eliminarFoto(contexto, foto.uri)) {
+                        onEliminada()
+                    } else {
+                        Toast.makeText(contexto, "No se pudo eliminar", Toast.LENGTH_SHORT).show()
+                    }
+                }) {
+                    Text("Eliminar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pedirConfirmacion = false }) {
+                    Text("Cancelar")
+                }
+            }
         )
     }
 }
@@ -1039,13 +1077,13 @@ fun PantallaCaptura(
     }
 }
 
-// Toma la foto y la guarda en la galería, en la carpeta Colección_Calqueo
+// Toma la foto y la guarda en la galería, en la carpeta Ghostpaper
 private fun guardarFoto(
     contexto: Context,
     capturaImagen: ImageCapture,
     alTerminar: (Boolean) -> Unit
 ) {
-    val nombre = "Calqueo_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+    val nombre = "Ghostpaper_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
 
     val valores = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, nombre)
@@ -1076,7 +1114,7 @@ private fun guardarFoto(
     )
 }
 
-// Lee las fotos guardadas en la carpeta Colección_Calqueo, las más recientes primero
+// Lee las fotos guardadas en la carpeta Ghostpaper, las más recientes primero
 private fun cargarColeccion(contexto: Context): List<FotoColeccion> {
     val lista = mutableListOf<FotoColeccion>()
 
@@ -1106,4 +1144,13 @@ private fun cargarColeccion(contexto: Context): List<FotoColeccion> {
     }
 
     return lista
+}
+
+// Borra la foto de la galería. Devuelve true si se borró.
+private fun eliminarFoto(contexto: Context, uri: Uri): Boolean {
+    return try {
+        contexto.contentResolver.delete(uri, null, null) > 0
+    } catch (e: Exception) {
+        false
+    }
 }
