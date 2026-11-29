@@ -31,6 +31,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -60,6 +61,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,11 +72,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -101,19 +106,17 @@ private const val ESCALA_INICIAL = 0.8f
 // Carpeta de la galería donde se guardan los dibujos
 private const val CARPETA_COLECCION = "Pictures/Ghostpaper"
 
-// Colores del diseño (se cambian aquí y se actualizan en toda la app)
-private val ColorFondo = Color(0xFFFAF8EF)
-private val ColorTeal = Color(0xFF3FB8AF)
-private val ColorTexto = Color(0xFF12383A)
-private val ColorTextoSuave = Color(0xFF4F6B6B)
-private val ColorMenta = Color(0xFFDDF1EC)
-private val ColorMentaBorde = Color(0xFF6CC3BA)
-private val ColorLima = Color(0xFFE6F2CC)
-private val ColorLimaBorde = Color(0xFFB5D98A)
-private val ColorNotaFondo = Color(0xFFFBF9EE)
-private val ColorNotaBorde = Color(0xFFDDE6C0)
-private val ColorManchaMenta = Color(0xFFD3ECE5)
-private val ColorManchaLima = Color(0xFFE5F1D2)
+// Colores del diseño: papel, tinta y óxido (se cambian aquí y se actualizan en toda la app)
+private val ColorFondo = Color(0xFFF5EFE3)        // papel crema
+private val ColorAcento = Color(0xFFC8553D)       // terracota (óxido)
+private val ColorTexto = Color(0xFF2B211B)        // tinta café oscuro
+private val ColorTextoSuave = Color(0xFF7A6A5E)   // café medio
+private val ColorArena = Color(0xFFEADBC3)        // tarjeta 1
+private val ColorArenaBorde = Color(0xFFC9B08A)
+private val ColorOliva = Color(0xFFDCE0C4)        // tarjeta 2
+private val ColorOlivaBorde = Color(0xFFA9B07C)
+private val ColorNotaFondo = Color(0xFFFBF7EC)
+private val ColorNotaBorde = Color(0xFFE0D3BA)
 private val ColorVidrio = Color.Black.copy(alpha = 0.4f)
 
 // Una foto guardada en la colección
@@ -123,7 +126,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = ColorAcento,
+                    onPrimary = ColorFondo,
+                    background = ColorFondo,
+                    surface = ColorFondo,
+                    onSurface = ColorTexto
+                )
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     PantallaPrincipal()
                 }
@@ -207,54 +218,86 @@ fun PantallaPrincipal() {
     }
 }
 
-// Manchas suaves de fondo y un trazo decorativo (todo en colores planos)
+// Fondo de papel: puntos tenues, marcas de registro (como en un calco) y un trazo punteado
 @Composable
-private fun FondoOrganico(modifier: Modifier = Modifier) {
+private fun FondoPapel(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val an = size.width
         val al = size.height
 
-        drawOval(
-            color = ColorManchaMenta,
-            topLeft = Offset(-an * 0.30f, -al * 0.08f),
-            size = Size(an * 0.75f, al * 0.20f)
-        )
+        // Puntos tenues, como papel punteado
+        val paso = 28.dp.toPx()
+        var y = paso
+        while (y < al) {
+            var x = paso
+            while (x < an) {
+                drawCircle(
+                    color = ColorTexto.copy(alpha = 0.07f),
+                    radius = 1.2.dp.toPx(),
+                    center = Offset(x, y)
+                )
+                x += paso
+            }
+            y += paso
+        }
 
-        drawOval(
-            color = ColorManchaLima,
-            topLeft = Offset(an * 0.62f, al * 0.04f),
-            size = Size(an * 0.60f, al * 0.26f)
-        )
+        // Marcas de registro en dos esquinas
+        dibujarMarca(Offset(an * 0.88f, al * 0.07f))
+        dibujarMarca(Offset(an * 0.10f, al * 0.95f))
 
-        drawOval(
-            color = ColorManchaMenta,
-            topLeft = Offset(-an * 0.30f, al * 0.88f),
-            size = Size(an * 0.90f, al * 0.22f)
-        )
-
-        drawOval(
-            color = ColorManchaLima,
-            topLeft = Offset(an * 0.68f, al * 0.90f),
-            size = Size(an * 0.55f, al * 0.18f)
-        )
-
+        // Trazo punteado, como una línea fantasma
         val trazo = Path().apply {
-            moveTo(an * 0.58f, al * 0.945f)
+            moveTo(an * 0.40f, al * 0.955f)
             cubicTo(
-                an * 0.72f, al * 0.935f,
-                an * 0.86f, al * 0.900f,
-                an * 0.84f, al * 0.875f
-            )
-            cubicTo(
-                an * 0.82f, al * 0.850f,
-                an * 0.80f, al * 0.890f,
-                an * 0.90f, al * 0.920f
+                an * 0.55f, al * 0.920f,
+                an * 0.70f, al * 0.985f,
+                an * 0.92f, al * 0.935f
             )
         }
         drawPath(
             path = trazo,
-            color = ColorTeal.copy(alpha = 0.7f),
-            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            color = ColorAcento.copy(alpha = 0.7f),
+            style = Stroke(
+                width = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f))
+            )
+        )
+    }
+}
+
+// Marca de registro: círculo con una cruz
+private fun DrawScope.dibujarMarca(centro: Offset) {
+    val color = ColorAcento.copy(alpha = 0.7f)
+    val radio = 9.dp.toPx()
+    val largo = 16.dp.toPx()
+    val grosor = 1.5.dp.toPx()
+
+    drawCircle(color = color, radius = radio, center = centro, style = Stroke(width = grosor))
+    drawLine(
+        color = color,
+        start = Offset(centro.x - largo, centro.y),
+        end = Offset(centro.x + largo, centro.y),
+        strokeWidth = grosor
+    )
+    drawLine(
+        color = color,
+        start = Offset(centro.x, centro.y - largo),
+        end = Offset(centro.x, centro.y + largo),
+        strokeWidth = grosor
+    )
+}
+
+// Línea punteada horizontal (separador)
+@Composable
+private fun LineaPunteada(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.height(2.dp)) {
+        drawLine(
+            color = ColorAcento.copy(alpha = 0.7f),
+            start = Offset(0f, size.height / 2),
+            end = Offset(size.width, size.height / 2),
+            strokeWidth = 1.5.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
         )
     }
 }
@@ -266,7 +309,7 @@ fun PantallaInicio(
 ) {
     val tituloSaludo = buildAnnotatedString {
         append("Hoy es un buen día para ")
-        withStyle(SpanStyle(color = ColorTeal, fontWeight = FontWeight.Bold)) {
+        withStyle(SpanStyle(color = ColorAcento, fontWeight = FontWeight.Bold)) {
             append("crear.")
         }
     }
@@ -276,7 +319,7 @@ fun PantallaInicio(
             .fillMaxSize()
             .background(ColorFondo)
     ) {
-        FondoOrganico(modifier = Modifier.fillMaxSize())
+        FondoPapel(modifier = Modifier.fillMaxSize())
 
         Column(
             modifier = Modifier
@@ -309,8 +352,12 @@ fun PantallaInicio(
                 }
                 drawPath(
                     path = subrayado,
-                    color = ColorTeal.copy(alpha = 0.7f),
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    color = ColorAcento.copy(alpha = 0.7f),
+                    style = Stroke(
+                        width = 3.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))
+                    )
                 )
             }
 
@@ -338,12 +385,7 @@ fun PantallaInicio(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(1.5.dp)
-                        .background(ColorTeal.copy(alpha = 0.6f))
-                )
+                LineaPunteada(modifier = Modifier.weight(1f))
                 Text(
                     text = "¿QUÉ VAMOS A DIBUJAR?",
                     fontSize = 13.sp,
@@ -352,19 +394,14 @@ fun PantallaInicio(
                     color = ColorTextoSuave,
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(1.5.dp)
-                        .background(ColorTeal.copy(alpha = 0.6f))
-                )
+                LineaPunteada(modifier = Modifier.weight(1f))
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
             TarjetaOpcion(
-                colorFondo = ColorMenta,
-                colorBorde = ColorMentaBorde,
+                colorFondo = ColorArena,
+                colorBorde = ColorArenaBorde,
                 icono = Icons.Outlined.PhotoLibrary,
                 colorIcono = ColorTexto,
                 etiqueta = "EMPIEZA ALGO TUYO",
@@ -376,8 +413,8 @@ fun PantallaInicio(
             Spacer(modifier = Modifier.height(16.dp))
 
             TarjetaOpcion(
-                colorFondo = ColorLima,
-                colorBorde = ColorLimaBorde,
+                colorFondo = ColorOliva,
+                colorBorde = ColorOlivaBorde,
                 icono = Icons.Outlined.Folder,
                 colorIcono = ColorTexto,
                 etiqueta = null,
@@ -392,7 +429,7 @@ fun PantallaInicio(
                 colorFondo = ColorNotaFondo,
                 colorBorde = ColorNotaBorde,
                 icono = Icons.Outlined.AutoAwesome,
-                colorIcono = ColorTeal,
+                colorIcono = ColorAcento,
                 etiqueta = null,
                 titulo = "Un trazo a la vez.",
                 descripcion = "Lo bonito es empezar.",
@@ -501,7 +538,7 @@ fun PantallaColeccion(onVolver: () -> Unit) {
             .fillMaxSize()
             .background(ColorFondo)
     ) {
-        FondoOrganico(modifier = Modifier.fillMaxSize())
+        FondoPapel(modifier = Modifier.fillMaxSize())
 
         Column(
             modifier = Modifier
@@ -636,7 +673,7 @@ fun TarjetaFoto(foto: FotoColeccion, onEliminada: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .background(ColorMenta)
+                .background(ColorArena)
         ) {
             miniatura?.let {
                 Image(
@@ -702,9 +739,19 @@ fun PantallaCalqueo(
     var proveedor by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var flashEncendido by remember { mutableStateOf(false) }
     var ayudaVisible by remember { mutableStateOf(false) }
+    var controlesVisibles by remember { mutableStateOf(true) }
+    var ultimoToque by remember { mutableStateOf(0) }
 
     val contexto = LocalContext.current
     val dueñoDelCicloDeVida = LocalLifecycleOwner.current
+
+    // Los controles se ocultan a los 4 segundos sin tocar la pantalla
+    LaunchedEffect(controlesVisibles, ultimoToque) {
+        if (controlesVisibles) {
+            delay(4000)
+            controlesVisibles = false
+        }
+    }
 
     // Solo mostramos el botón de flash si el teléfono tiene flash
     val tieneFlash = camara?.cameraInfo?.hasFlashUnit() == true
@@ -785,6 +832,12 @@ fun PantallaCalqueo(
             if (!bloqueada) {
                 modificadorGestos = modificadorGestos.transformable(estadoTransformable)
             }
+            modificadorGestos = modificadorGestos.pointerInput(Unit) {
+                detectTapGestures(onTap = {
+                    controlesVisibles = true
+                    ultimoToque++
+                })
+            }
 
             Box(modifier = modificadorGestos) {
                 Image(
@@ -804,152 +857,154 @@ fun PantallaCalqueo(
             }
         }
 
-        // Atrás: arriba a la izquierda
-        IconButton(
-            onClick = onVolver,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = 44.dp, start = 16.dp)
-                .clip(CircleShape)
-                .background(ColorVidrio)
-        ) {
-            Icon(Icons.Filled.ArrowBack, contentDescription = "Volver al inicio", tint = Color.White)
-        }
-
-        // Guardar: arriba a la derecha (abre la pantalla de captura)
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 44.dp, end = 16.dp)
-                .clip(RoundedCornerShape(50))
-                .background(ColorTeal)
-                .clickable {
-                    if (permisoCamaraConcedido) {
-                        onGuardar()
-                    } else {
-                        Toast.makeText(contexto, "Falta el permiso de la cámara", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Filled.CameraAlt,
-                contentDescription = null,
-                tint = ColorTexto,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "Guardar",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = ColorTexto
-            )
-        }
-
-        // Botones de herramienta: derecha, en columna
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+        if (controlesVisibles) {
+            // Atrás: arriba a la izquierda
             IconButton(
-                onClick = onToggleBloqueo,
+                onClick = onVolver,
                 modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 44.dp, start = 16.dp)
                     .clip(CircleShape)
                     .background(ColorVidrio)
             ) {
-                Icon(
-                    if (bloqueada) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                    contentDescription = "Bloquear",
-                    tint = Color.White
-                )
+                Icon(Icons.Filled.ArrowBack, contentDescription = "Volver al inicio", tint = Color.White)
             }
 
-            // Flash real: solo si el teléfono tiene flash
-            if (tieneFlash) {
-                IconButton(
-                    onClick = {
-                        flashEncendido = !flashEncendido
-                        camara?.cameraControl?.enableTorch(flashEncendido)
-                    },
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(
-                            if (flashEncendido) Color.White.copy(alpha = 0.4f) else ColorVidrio
-                        )
-                ) {
-                    Icon(
-                        if (flashEncendido) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
-                        contentDescription = "Flash",
-                        tint = if (flashEncendido) Color.Black else Color.White
-                    )
-                }
-            }
-
-            IconButton(
-                onClick = { ayudaVisible = !ayudaVisible },
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(ColorVidrio)
-            ) {
-                Icon(Icons.Filled.Info, contentDescription = "Ayuda", tint = Color.White)
-            }
-        }
-
-        // Abajo: mensaje de ayuda y barra de transparencia delgada
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (ayudaVisible) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(ColorVidrio)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = "Apoya el teléfono y empieza a dibujar.",
-                        fontSize = 14.sp,
-                        color = Color.White,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
+            // Guardar: arriba a la derecha (abre la pantalla de captura)
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(ColorMenta.copy(alpha = 0.92f))
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .align(Alignment.TopEnd)
+                    .padding(top = 44.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(ColorAcento)
+                    .clickable {
+                        if (permisoCamaraConcedido) {
+                            onGuardar()
+                        } else {
+                            Toast.makeText(contexto, "Falta el permiso de la cámara", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Transparencia",
-                    fontSize = 13.sp,
-                    color = ColorTexto
+                Icon(
+                    imageVector = Icons.Filled.CameraAlt,
+                    contentDescription = null,
+                    tint = ColorFondo,
+                    modifier = Modifier.size(18.dp)
                 )
-                Slider(
-                    value = transparencia,
-                    onValueChange = onTransparenciaChange,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp)
-                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "${(transparencia * 100).roundToInt()} %",
-                    fontSize = 13.sp,
+                    text = "Guardar",
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = ColorTexto
+                    color = ColorFondo
                 )
+            }
+
+            // Botones de herramienta: derecha, en columna
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                IconButton(
+                    onClick = onToggleBloqueo,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(ColorVidrio)
+                ) {
+                    Icon(
+                        if (bloqueada) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                        contentDescription = "Bloquear",
+                        tint = Color.White
+                    )
+                }
+
+                // Flash real: solo si el teléfono tiene flash
+                if (tieneFlash) {
+                    IconButton(
+                        onClick = {
+                            flashEncendido = !flashEncendido
+                            camara?.cameraControl?.enableTorch(flashEncendido)
+                        },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (flashEncendido) Color.White.copy(alpha = 0.4f) else ColorVidrio
+                            )
+                    ) {
+                        Icon(
+                            if (flashEncendido) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                            contentDescription = "Flash",
+                            tint = if (flashEncendido) Color.Black else Color.White
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = { ayudaVisible = !ayudaVisible },
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(ColorVidrio)
+                ) {
+                    Icon(Icons.Filled.Info, contentDescription = "Ayuda", tint = Color.White)
+                }
+            }
+
+            // Abajo: mensaje de ayuda y barra de transparencia delgada
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (ayudaVisible) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(ColorVidrio)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Apoya el teléfono y empieza a dibujar.",
+                            fontSize = 14.sp,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(ColorArena.copy(alpha = 0.92f))
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Transparencia",
+                        fontSize = 13.sp,
+                        color = ColorTexto
+                    )
+                    Slider(
+                        value = transparencia,
+                        onValueChange = { onTransparenciaChange(it); ultimoToque++ },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp)
+                    )
+                    Text(
+                        text = "${(transparencia * 100).roundToInt()} %",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ColorTexto
+                    )
+                }
             }
         }
     }
