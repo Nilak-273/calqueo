@@ -10,7 +10,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.calqueo"
+        applicationId = "com.nilak.ghostpaper"
         minSdk = 29
         targetSdk = 37
         versionCode = 1

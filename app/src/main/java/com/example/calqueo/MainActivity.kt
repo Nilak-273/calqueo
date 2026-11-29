@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.AlertDialog
@@ -92,9 +93,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -145,44 +150,86 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun PantallaPrincipal() {
+    val contexto = LocalContext.current
+    val dueñoDelCicloDeVida = LocalLifecycleOwner.current
+    val alcance = rememberCoroutineScope()
+    val prefs = remember { contexto.getSharedPreferences("ghostpaper", Context.MODE_PRIVATE) }
+
+    // Si había un dibujo guardado y su imagen sigue existiendo, se recupera
+    val archivoGuardado = remember {
+        prefs.getString("ruta", null)?.let { File(it) }?.takeIf { it.exists() }
+    }
+    val hayGuardado = archivoGuardado != null
+
     // "inicio", "calqueo", "captura" o "coleccion"
     var pantalla by remember { mutableStateOf("inicio") }
-    var imagenUri by remember { mutableStateOf<Uri?>(null) }
-    var transparencia by remember { mutableStateOf(1f) }
-    var escala by remember { mutableStateOf(ESCALA_INICIAL) }
-    var rotacion by remember { mutableStateOf(0f) }
-    var desplazamientoX by remember { mutableStateOf(0f) }
-    var desplazamientoY by remember { mutableStateOf(0f) }
-    var bloqueada by remember { mutableStateOf(false) }
+    var imagenUri by remember { mutableStateOf<Uri?>(archivoGuardado?.let { Uri.fromFile(it) }) }
+    var transparencia by remember { mutableStateOf(if (hayGuardado) prefs.getFloat("transparencia", 1f) else 1f) }
+    var escala by remember { mutableStateOf(if (hayGuardado) prefs.getFloat("escala", ESCALA_INICIAL) else ESCALA_INICIAL) }
+    var rotacion by remember { mutableStateOf(if (hayGuardado) prefs.getFloat("rotacion", 0f) else 0f) }
+    var desplazamientoX by remember { mutableStateOf(if (hayGuardado) prefs.getFloat("dx", 0f) else 0f) }
+    var desplazamientoY by remember { mutableStateOf(if (hayGuardado) prefs.getFloat("dy", 0f) else 0f) }
+    var bloqueada by remember { mutableStateOf(if (hayGuardado) prefs.getBoolean("bloqueada", false) else false) }
+
+    // Guarda la imagen y los ajustes en el teléfono
+    fun guardarComposicion() {
+        val ruta = imagenUri?.path
+        if (ruta == null) {
+            prefs.edit().clear().apply()
+        } else {
+            prefs.edit()
+                .putString("ruta", ruta)
+                .putFloat("transparencia", transparencia)
+                .putFloat("escala", escala)
+                .putFloat("rotacion", rotacion)
+                .putFloat("dx", desplazamientoX)
+                .putFloat("dy", desplazamientoY)
+                .putBoolean("bloqueada", bloqueada)
+                .apply()
+        }
+    }
+
+    // Se guarda cada vez que la app pasa a segundo plano o se cierra
+    DisposableEffect(dueñoDelCicloDeVida) {
+        val observador = LifecycleEventObserver { _, evento ->
+            if (evento == Lifecycle.Event.ON_STOP) guardarComposicion()
+        }
+        dueñoDelCicloDeVida.lifecycle.addObserver(observador)
+        onDispose { dueñoDelCicloDeVida.lifecycle.removeObserver(observador) }
+    }
 
     val selectorGaleria = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            imagenUri = uri
-            transparencia = 1f
-            escala = ESCALA_INICIAL
-            rotacion = 0f
-            desplazamientoX = 0f
-            desplazamientoY = 0f
-            bloqueada = false
-            pantalla = "calqueo"
+            alcance.launch {
+                // La imagen se copia dentro de la app para poder recuperarla después
+                val copia = withContext(Dispatchers.IO) { copiarReferencia(contexto, uri) }
+                if (copia != null) {
+                    imagenUri = copia
+                    transparencia = 1f
+                    escala = ESCALA_INICIAL
+                    rotacion = 0f
+                    desplazamientoX = 0f
+                    desplazamientoY = 0f
+                    bloqueada = false
+                    pantalla = "calqueo"
+                } else {
+                    Toast.makeText(contexto, "No se pudo abrir la imagen", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
     fun volverAlInicio() {
-        imagenUri = null
-        transparencia = 1f
-        escala = ESCALA_INICIAL
-        rotacion = 0f
-        desplazamientoX = 0f
-        desplazamientoY = 0f
-        bloqueada = false
+        guardarComposicion()
         pantalla = "inicio"
     }
 
     when (pantalla) {
         "inicio" -> PantallaInicio(
+            hayComposicion = imagenUri != null,
+            onContinuar = { pantalla = "calqueo" },
             onDibujarConGaleria = { selectorGaleria.launch("image/*") },
             onMiColeccion = { pantalla = "coleccion" }
         )
@@ -304,6 +351,8 @@ private fun LineaPunteada(modifier: Modifier = Modifier) {
 
 @Composable
 fun PantallaInicio(
+    hayComposicion: Boolean,
+    onContinuar: () -> Unit,
     onDibujarConGaleria: () -> Unit,
     onMiColeccion: () -> Unit
 ) {
@@ -398,6 +447,21 @@ fun PantallaInicio(
             }
 
             Spacer(modifier = Modifier.height(20.dp))
+
+            if (hayComposicion) {
+                TarjetaOpcion(
+                    colorFondo = ColorNotaFondo,
+                    colorBorde = ColorAcento,
+                    icono = Icons.Outlined.Brush,
+                    colorIcono = ColorAcento,
+                    etiqueta = null,
+                    titulo = "Continuar tu dibujo",
+                    descripcion = "Retoma donde lo dejaste.",
+                    onClick = onContinuar
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
             TarjetaOpcion(
                 colorFondo = ColorArena,
@@ -863,7 +927,8 @@ fun PantallaCalqueo(
                 onClick = onVolver,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = 44.dp, start = 16.dp)
+                    .statusBarsPadding()
+                    .padding(top = 8.dp, start = 16.dp)
                     .clip(CircleShape)
                     .background(ColorVidrio)
             ) {
@@ -874,7 +939,8 @@ fun PantallaCalqueo(
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 44.dp, end = 16.dp)
+                    .statusBarsPadding()
+                    .padding(top = 8.dp, end = 16.dp)
                     .clip(RoundedCornerShape(50))
                     .background(ColorAcento)
                     .clickable {
@@ -958,6 +1024,7 @@ fun PantallaCalqueo(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -1042,7 +1109,8 @@ fun PantallaCaptura(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Barra superior con el botón atrás
@@ -1207,5 +1275,23 @@ private fun eliminarFoto(contexto: Context, uri: Uri): Boolean {
         contexto.contentResolver.delete(uri, null, null) > 0
     } catch (e: Exception) {
         false
+    }
+}
+
+// Copia la imagen elegida dentro de la app para poder recuperarla al reabrir
+private fun copiarReferencia(contexto: Context, origen: Uri): Uri? {
+    return try {
+        val destino = File(contexto.filesDir, "referencia_${System.currentTimeMillis()}.img")
+        contexto.contentResolver.openInputStream(origen)?.use { entrada ->
+            destino.outputStream().use { salida -> entrada.copyTo(salida) }
+        } ?: return null
+
+        // Se borran las referencias anteriores
+        contexto.filesDir.listFiles { f -> f.name.startsWith("referencia_") && f != destino }
+            ?.forEach { it.delete() }
+
+        Uri.fromFile(destino)
+    } catch (e: Exception) {
+        null
     }
 }
